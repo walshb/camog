@@ -33,7 +33,7 @@
 
 #define LINKED_MAX 1024
 
-typedef uint32_t width_t;
+typedef size_t width_t;
 
 typedef struct linked_link_s {
     uchar *ptr;
@@ -429,7 +429,7 @@ fill_arrays(ThreadCommon *common, Chunk *chunk)
             c = *p;
         }
     atstringend:
-        if ((q - dest) < column->width) {
+        if ((size_t)(q - dest) < column->width) {
             memset(q, 0, column->width - (q - dest));
         }
 
@@ -541,6 +541,9 @@ allocate_arrays(ThreadCommon *common)
                 xs += chunks[i].nrows * sizeof(double);
             }
         } else if (col_type == COL_TYPE_STRING) {
+            if (width > INT_MAX) {
+                return -1;
+            }
 #if NUMPY_STRING_OBJECT
             arr = PyArray_SimpleNew(1, dims, NPY_OBJECT);
             xs = (uchar *)PyArray_DATA((PyArrayObject *)arr);
@@ -1050,9 +1053,12 @@ parse_csv(const FastCsvInput *input, FastCsvResult *res)
         parse_stage1(&common, &common.all_chunks[i]);
     }
     fixup_parse(&common);
-    allocate_arrays(&common);
-    for (i = 0; i < nthreads; i++) {
-        fill_arrays(&common, &common.all_chunks[i]);
+    if (allocate_arrays(&common) != 0) {
+        rc = -1;
+    } else {
+        for (i = 0; i < nthreads; i++) {
+            fill_arrays(&common, &common.all_chunks[i]);
+        }
     }
 
 #else
@@ -1091,13 +1097,16 @@ parse_csv(const FastCsvInput *input, FastCsvResult *res)
         queue_pop(&reader.outqueue);
     }
     fixup_parse(&common);
-    allocate_arrays(&common);
-    for (i = 0; i < nthreads; i++) {
-        thread_datas[i].stage = 2;
-        queue_push(&reader.inqueue, &thread_datas[i]);
-    }
-    for (i = 0; i < nthreads; i++) {
-        queue_pop(&reader.outqueue);
+    if (allocate_arrays(&common) != 0) {
+        rc = -1;
+    } else {
+        for (i = 0; i < nthreads; i++) {
+            thread_datas[i].stage = 2;
+            queue_push(&reader.inqueue, &thread_datas[i]);
+        }
+        for (i = 0; i < nthreads; i++) {
+            queue_pop(&reader.outqueue);
+        }
     }
 
 #endif  /* DEBUG_NOTHREADS */
