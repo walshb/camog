@@ -182,6 +182,9 @@ py_parse_csv(const uchar *csv_buf, size_t buf_len, PyObject *sep_obj, int nthrea
     result.col_to_type = col_to_type;
 
     if (parse_csv(&input, (FastCsvResult *)&result) != 0) {
+        if (!PyErr_Occurred()) {
+            PyErr_SetString(PyExc_ValueError, "Invalid CSV data");
+        }
         return NULL;
     }
 
